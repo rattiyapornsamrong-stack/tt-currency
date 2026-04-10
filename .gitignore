@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Next.js
+.next/
+out/
+build/
+
+# Env
+.env
+.env.local
+.env.*.local
+
+# Prisma
+prisma/migrations/
+
+# Misc
+.DS_Store
+*.pem
+npm-debug.log*
+yarn-error.log
+
+# Vercel
+.vercel

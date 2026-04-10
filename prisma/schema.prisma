@@ -1,0 +1,240 @@
+// prisma/schema.prisma
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ══════════════════════════════════════
+// STAFF / AUTH
+// ══════════════════════════════════════
+model Staff {
+  id           String        @id @default(cuid())
+  nick         String        @unique  // Employee ID เช่น TU, BELL
+  name         String        @default("")
+  email        String        @unique
+  passwordHash String
+  role         Role          @default(STAFF)
+  branchId     String
+  branch       Branch        @relation(fields: [branchId], references: [id])
+  isActive     Boolean       @default(true)
+  lastLogin    DateTime?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  transactions  Transaction[]
+  auditLogs     AuditLog[]
+
+  @@map("staff")
+}
+
+enum Role {
+  ADMIN
+  MANAGER
+  STAFF
+}
+
+// ══════════════════════════════════════
+// BRANCHES
+// ══════════════════════════════════════
+model Branch {
+  id        String   @id @default(cuid())
+  code      String   @unique  // B1, RY, JT1 etc.
+  name      String
+  address   String   @default("")
+  status    BranchStatus @default(ONLINE)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  staff        Staff[]
+  transactions Transaction[]
+  rates        Rate[]
+
+  @@map("branches")
+}
+
+enum BranchStatus {
+  ONLINE
+  OFFLINE
+  BUSY
+}
+
+// ══════════════════════════════════════
+// CURRENCIES
+// ══════════════════════════════════════
+model Currency {
+  id        String   @id @default(cuid())
+  code      String   @unique  // USD, EUR, CNY
+  flag      String   @default("")
+  name      String
+  group     String   @default("major")  // major, asia, mid, other
+  tier      String   @default("")       // "", "m", "s"
+  parent    String   @default("")       // parent code for tier variants
+  isActive  Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  rates        Rate[]
+  transactions Transaction[]
+
+  @@map("currencies")
+}
+
+// ══════════════════════════════════════
+// EXCHANGE RATES
+// ══════════════════════════════════════
+model Rate {
+  id         String   @id @default(cuid())
+  currencyId String
+  currency   Currency @relation(fields: [currencyId], references: [id])
+  branchId   String?
+  branch     Branch?  @relation(fields: [branchId], references: [id])
+  buyRate    Decimal  @db.Decimal(18, 6)
+  sellRate   Decimal  @db.Decimal(18, 6)
+  botRef     Decimal? @db.Decimal(18, 6)
+  effectiveAt DateTime @default(now())
+  createdBy   String  @default("system")
+  createdAt   DateTime @default(now())
+
+  @@index([currencyId, effectiveAt])
+  @@index([branchId, effectiveAt])
+  @@map("rates")
+}
+
+// ══════════════════════════════════════
+// TRANSACTIONS
+// ══════════════════════════════════════
+model Transaction {
+  id           String          @id @default(cuid())
+  refNo        String          @unique  // TT240601
+  type         TxType
+  currencyId   String
+  currency     Currency        @relation(fields: [currencyId], references: [id])
+  branchId     String
+  branch       Branch          @relation(fields: [branchId], references: [id])
+  staffId      String
+  staff        Staff           @relation(fields: [staffId], references: [id])
+
+  // Amounts
+  foreignAmount Decimal        @db.Decimal(18, 4)
+  rate          Decimal        @db.Decimal(18, 6)
+  thbAmount     Decimal        @db.Decimal(18, 2)
+
+  // Customer
+  customerName String         @default("")
+  customerNat  String         @default("")
+  docType      String         @default("passport")
+  docNumber    String         @default("")
+  docExpiry    DateTime?
+  remark       String         @default("TOURISM")
+
+  // KYC
+  kycRequired  Boolean        @default(false)
+  kycCompleted Boolean        @default(false)
+  kycDocUrl    String?
+
+  status       TxStatus       @default(PENDING)
+  receiptPrinted Boolean      @default(false)
+  notes        String         @default("")
+
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  kycRecord    KycRecord?
+  receipt      Receipt?
+
+  @@index([branchId, createdAt])
+  @@index([staffId, createdAt])
+  @@index([createdAt])
+  @@map("transactions")
+}
+
+enum TxType {
+  BUY
+  SELL
+}
+
+enum TxStatus {
+  PENDING
+  COMPLETED
+  CANCELLED
+}
+
+// ══════════════════════════════════════
+// KYC
+// ══════════════════════════════════════
+model KycRecord {
+  id            String      @id @default(cuid())
+  transactionId String      @unique
+  transaction   Transaction @relation(fields: [transactionId], references: [id])
+
+  // OCR extracted data
+  surname       String      @default("")
+  givenNames    String      @default("")
+  thaiName      String      @default("")
+  nationality   String      @default("")
+  docType       String      @default("passport")
+  docNumber     String      @default("")
+  dateOfBirth   DateTime?
+  docExpiry     DateTime?
+  sex           String      @default("")
+  placeOfBirth  String      @default("")
+  issueDate     DateTime?
+  issuingAuth   String      @default("")
+  mrzLine1      String      @default("")
+  mrzLine2      String      @default("")
+  address       String      @default("")
+
+  ocrConfidence Int         @default(0)
+  ocrDocUrl     String?
+  verifiedBy    String?
+  verifiedAt    DateTime?
+  purpose       String      @default("TOURISM")
+  fundSource    String      @default("Personal Savings")
+
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@map("kyc_records")
+}
+
+// ══════════════════════════════════════
+// RECEIPTS
+// ══════════════════════════════════════
+model Receipt {
+  id            String      @id @default(cuid())
+  refNo         String      @unique
+  transactionId String      @unique
+  transaction   Transaction @relation(fields: [transactionId], references: [id])
+  printCount    Int         @default(0)
+  lastPrintedAt DateTime?
+  emailSentAt   DateTime?
+  createdAt     DateTime    @default(now())
+
+  @@map("receipts")
+}
+
+// ══════════════════════════════════════
+// AUDIT LOG
+// ══════════════════════════════════════
+model AuditLog {
+  id        String   @id @default(cuid())
+  staffId   String
+  staff     Staff    @relation(fields: [staffId], references: [id])
+  action    String
+  entity    String
+  entityId  String   @default("")
+  oldValue  Json?
+  newValue  Json?
+  ip        String   @default("")
+  userAgent String   @default("")
+  createdAt DateTime @default(now())
+
+  @@index([staffId, createdAt])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
